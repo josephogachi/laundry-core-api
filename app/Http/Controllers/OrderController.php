@@ -5,13 +5,15 @@ namespace App\Http\Controllers;
 use App\Models\Order;
 use App\Models\PricingRule;
 use App\Models\Customer;
+use App\Services\WhatsAppService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Hash;
 
 class OrderController extends Controller
 {
-    // Fetch logged-in customer's orders
+    // --- CUSTOMER PORTAL METHODS ---
+
     public function customerOrders(Request $request)
     {
         $orders = Order::with(['items.pricingRule.serviceType', 'branch'])
@@ -22,7 +24,6 @@ class OrderController extends Controller
         return response()->json($orders);
     }
 
-    // Place a new order online (Customer Portal)
     public function storeOnlineOrder(Request $request)
     {
         $request->validate([
@@ -61,7 +62,6 @@ class OrderController extends Controller
         ]);
 
         $order->items()->createMany($orderItemsData);
-
         $order->load(['items.pricingRule.serviceType', 'branch']);
 
         return response()->json([
@@ -70,7 +70,9 @@ class OrderController extends Controller
         ], 201);
     }
 
-    // Place a Walk-in Order (Staff POS)
+
+    // --- STAFF POS METHODS ---
+
     public function storePOSOrder(Request $request)
     {
         $request->validate([
@@ -85,20 +87,18 @@ class OrderController extends Controller
 
         $staff = $request->user();
 
-        // 1. Find existing customer or create a new one on the fly
         $customer = Customer::firstOrCreate(
             ['phone' => $request->customer_phone],
             [
                 'name' => $request->customer_name ?? 'Walk-in Customer',
                 'branch_id' => $staff->branch_id,
-                'password' => Hash::make($request->customer_phone) // Default password for walk-ins
+                'password' => Hash::make($request->customer_phone) 
             ]
         );
 
         $totalAmount = 0;
         $orderItemsData = [];
 
-        // 2. Calculate pricing securely
         foreach ($request->items as $item) {
             $pricing = PricingRule::findOrFail($item['pricing_rule_id']);
             $subtotal = $pricing->price * $item['quantity'];
@@ -112,14 +112,13 @@ class OrderController extends Controller
             ];
         }
 
-        // 3. Create the POS Order
         $orderNumber = 'POS-' . strtoupper(Str::random(8));
-        $trackingBarcode = $orderNumber . '-' . time(); // Basic unique barcode string for thermal printers
+        $trackingBarcode = $orderNumber . '-' . time(); 
 
         $order = Order::create([
             'order_number' => $orderNumber,
             'customer_id' => $customer->id,
-            'branch_id' => $staff->branch_id, // Automatically assign to the staff's branch
+            'branch_id' => $staff->branch_id, 
             'status' => 'received',
             'payment_status' => $request->payment_status,
             'total_amount' => $totalAmount,
@@ -127,15 +126,55 @@ class OrderController extends Controller
             'tracking_barcode' => $trackingBarcode,
         ]);
 
-        // 4. Attach Items
         $order->items()->createMany($orderItemsData);
-
-        // 5. Load data for the POS receipt printer
         $order->load(['items.pricingRule.serviceType', 'customer', 'branch']);
 
         return response()->json([
             'message' => 'POS Order created successfully',
             'order' => $order
         ], 201);
+    }
+
+    public function scanBarcode($barcode)
+    {
+        $order = Order::with(['items.pricingRule.serviceType', 'customer', 'branch'])
+            ->where('tracking_barcode', $barcode)
+            ->first();
+
+        if (!$order) {
+            return response()->json(['message' => 'Order not found for this barcode'], 404);
+        }
+
+        return response()->json($order);
+    }
+
+    public function updateStatus(Request $request, $id, WhatsAppService $whatsAppService)
+    {
+        $request->validate([
+            'status' => 'required|in:received,washing,drying,ironing,ready,delivered,cancelled'
+        ]);
+
+        $order = Order::with('customer')->findOrFail($id);
+        $order->update([
+            'status' => $request->status
+        ]);
+
+        // Trigger WhatsApp Notification for specific statuses
+        if (in_array($request->status, ['ready', 'delivered']) && $order->customer->phone) {
+            
+            $message = "";
+            if ($request->status === 'ready') {
+                $message = "Hello {$order->customer->name}, your laundry order {$order->order_number} is ready for pickup/delivery! Amount due: KES {$order->total_amount}. Thank you!";
+            } elseif ($request->status === 'delivered') {
+                $message = "Hello {$order->customer->name}, your laundry order {$order->order_number} has been delivered/picked up. Thank you for choosing us!";
+            }
+
+            $whatsAppService->sendMessage($order->customer->phone, $message);
+        }
+
+        return response()->json([
+            'message' => 'Order status updated to ' . $order->status,
+            'order' => $order
+        ]);
     }
 }
