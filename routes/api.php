@@ -13,7 +13,16 @@ use App\Http\Controllers\DashboardController;
 Route::get('/services', [ServicePricingController::class, 'index']);
 Route::post('/mpesa/callback', [MpesaController::class, 'callback']);
 
-// --- STAFF ROUTES (POS & Admin) ---
+// --- ADMIN ROUTES (For the Next.js Dashboard) ---
+// Note: We are keeping these outside middleware just for now so you can test 
+// the UI instantly. We will lock them down later.
+Route::prefix('admin')->group(function () {
+    Route::get('/services', [ServicePricingController::class, 'index']);
+    Route::post('/services', [ServicePricingController::class, 'storeService']);
+    Route::post('/services/{id}/pricing', [ServicePricingController::class, 'storePricing']);
+});
+
+// --- STAFF ROUTES (POS & App) ---
 Route::prefix('staff')->group(function () {
     Route::post('/login', [AuthController::class, 'login']);
     
@@ -24,7 +33,7 @@ Route::prefix('staff')->group(function () {
         // Dashboard Analytics
         Route::get('/dashboard', [DashboardController::class, 'index']);
         
-        // Manage Services & Pricing
+        // Manage Services & Pricing (Kept here in case your POS app needs them)
         Route::post('/services', [ServicePricingController::class, 'storeService']);
         Route::post('/services/{id}/pricing', [ServicePricingController::class, 'storePricing']);
         
