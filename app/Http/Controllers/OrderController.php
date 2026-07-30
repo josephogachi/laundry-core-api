@@ -70,6 +70,17 @@ class OrderController extends Controller
         ], 201);
     }
 
+    public function index(Request $request)
+{
+    // Fetch all active orders (ignoring delivered/cancelled)
+    $orders = Order::with(['customer', 'items.pricingRule.serviceType'])
+        ->where('branch_id', $request->user()->branch_id)
+        ->whereNotIn('status', ['delivered', 'cancelled'])
+        ->latest()
+        ->get();
+
+    return response()->json($orders);
+}
 
     // --- STAFF POS METHODS ---
 
