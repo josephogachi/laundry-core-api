@@ -9,33 +9,37 @@ use App\Http\Controllers\OrderController;
 use App\Http\Controllers\MpesaController;
 use App\Http\Controllers\DashboardController;
 
-// --- PUBLIC ROUTES ---
+// ==========================================
+// 1. PUBLIC ROUTES (No Login Required)
+// ==========================================
 Route::get('/services', [ServicePricingController::class, 'index']);
 Route::post('/mpesa/callback', [MpesaController::class, 'callback']);
 
-// --- ADMIN ROUTES (For the Next.js Dashboard) ---
-// Note: We are keeping these outside middleware just for now so you can test 
-// the UI instantly. We will lock them down later.
-Route::prefix('admin')->group(function () {
-    Route::get('/services', [ServicePricingController::class, 'index']);
-    Route::post('/services', [ServicePricingController::class, 'storeService']);
-    Route::post('/services/{id}/pricing', [ServicePricingController::class, 'storePricing']);
-});
+// --- Authentication (Login/Register) ---
+Route::post('/staff/login', [AuthController::class, 'login']);
+Route::post('/customer/register', [CustomerAuthController::class, 'register']);
+Route::post('/customer/login', [CustomerAuthController::class, 'login']);
 
-// --- STAFF ROUTES (POS & App) ---
-Route::prefix('staff')->group(function () {
-    Route::post('/login', [AuthController::class, 'login']);
-    
-    Route::middleware('auth:sanctum')->group(function () {
-        Route::post('/logout', [AuthController::class, 'logout']);
-        Route::get('/me', [AuthController::class, 'me']);
+
+// ==========================================
+// 2. PROTECTED ROUTES (Requires Login Token)
+// ==========================================
+Route::middleware('auth:sanctum')->group(function () {
+
+    // --- ADMIN ROUTES (For Next.js Admin Panel) ---
+    Route::prefix('admin')->group(function () {
+        Route::get('/dashboard', [DashboardController::class, 'index']); // Now correctly mapped to /api/admin/dashboard
         
-        // Dashboard Analytics
-        Route::get('/dashboard', [DashboardController::class, 'index']);
-        
-        // Manage Services & Pricing (Kept here in case your POS app needs them)
+        // Locked down the services routes securely
+        Route::get('/services', [ServicePricingController::class, 'index']);
         Route::post('/services', [ServicePricingController::class, 'storeService']);
         Route::post('/services/{id}/pricing', [ServicePricingController::class, 'storePricing']);
+    });
+
+    // --- STAFF ROUTES (For POS & In-Store App) ---
+    Route::prefix('staff')->group(function () {
+        Route::post('/logout', [AuthController::class, 'logout']);
+        Route::get('/me', [AuthController::class, 'me']);
         
         // POS Orders & Tracking
         Route::post('/pos/orders', [OrderController::class, 'storePOSOrder']);
@@ -45,14 +49,9 @@ Route::prefix('staff')->group(function () {
         // Payments
         Route::post('/mpesa/pay', [MpesaController::class, 'initiatePayment']);
     });
-});
 
-// --- CUSTOMER ROUTES (Next.js Portal) ---
-Route::prefix('customer')->group(function () {
-    Route::post('/register', [CustomerAuthController::class, 'register']);
-    Route::post('/login', [CustomerAuthController::class, 'login']);
-    
-    Route::middleware('auth:sanctum')->group(function () {
+    // --- CUSTOMER ROUTES (For Next.js Client Portal) ---
+    Route::prefix('customer')->group(function () {
         Route::post('/logout', [CustomerAuthController::class, 'logout']);
         Route::get('/me', [CustomerAuthController::class, 'me']);
         
