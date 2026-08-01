@@ -42,6 +42,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/me', [AuthController::class, 'me']);
         
         // POS Orders & Tracking
+        Route::get('/pos/orders', [OrderController::class, 'index']);
         Route::post('/pos/orders', [OrderController::class, 'storePOSOrder']);
         Route::get('/pos/orders/scan/{barcode}', [OrderController::class, 'scanBarcode']);
         Route::put('/pos/orders/{id}/status', [OrderController::class, 'updateStatus']);
@@ -62,4 +63,6 @@ Route::middleware('auth:sanctum')->group(function () {
         // Payments
         Route::post('/mpesa/pay', [MpesaController::class, 'initiatePayment']);
     });
+
+    Route::get('/staff/customers/lookup', [OrderController::class, 'lookupCustomer']);
 });

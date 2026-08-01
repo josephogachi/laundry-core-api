@@ -8,11 +8,10 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Spatie\Permission\Traits\HasRoles;
-use Laravel\Sanctum\HasApiTokens; // <-- Added Sanctum Import
+use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
 {
-    // Added HasApiTokens to the trait list
     use HasApiTokens, HasFactory, Notifiable, SoftDeletes, HasRoles;
 
     protected $fillable = [
@@ -21,7 +20,9 @@ class User extends Authenticatable
         'phone',
         'password',
         'branch_id',
-        'is_active'
+        'is_active',
+        'referral_code',    // Added for Loyalty Engine
+        'loyalty_balance'   // Added for Loyalty Engine
     ];
 
     protected $hidden = [
@@ -35,6 +36,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'loyalty_balance' => 'decimal:2', // Added cast
         ];
     }
 

@@ -17,13 +17,18 @@ class Order extends Model
         'branch_id',
         'status',
         'payment_status',
+        'payment_method',      // Added for POS
         'total_amount',
+        'discount',            // Added for Loyalty/Referrals
         'special_instructions',
+        'collection_time',     // Added for POS
         'tracking_barcode'
     ];
 
     protected $casts = [
         'total_amount' => 'decimal:2',
+        'discount' => 'decimal:2',        // Added cast
+        'collection_time' => 'datetime',  // Added cast
     ];
 
     public function customer(): BelongsTo

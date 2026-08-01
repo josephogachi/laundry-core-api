@@ -4,16 +4,16 @@ namespace App\Http\Controllers;
 
 use App\Models\Order;
 use App\Models\PricingRule;
-use App\Models\Customer;
+use App\Models\User;
+use App\Models\Customer; 
 use App\Services\WhatsAppService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 class OrderController extends Controller
 {
-    // --- CUSTOMER PORTAL METHODS ---
-
     public function customerOrders(Request $request)
     {
         $orders = Order::with(['items.pricingRule.serviceType', 'branch'])
@@ -71,79 +71,123 @@ class OrderController extends Controller
     }
 
     public function index(Request $request)
-{
-    // Fetch all active orders (ignoring delivered/cancelled)
-    $orders = Order::with(['customer', 'items.pricingRule.serviceType'])
-        ->where('branch_id', $request->user()->branch_id)
-        ->whereNotIn('status', ['delivered', 'cancelled'])
-        ->latest()
-        ->get();
+    {
+        $orders = Order::with(['customer', 'items.pricingRule.serviceType'])
+            ->where('branch_id', $request->user()->branch_id ?? 1)
+            ->whereNotIn('status', ['delivered', 'cancelled'])
+            ->latest()
+            ->get();
 
-    return response()->json($orders);
-}
+        return response()->json($orders);
+    }
 
-    // --- STAFF POS METHODS ---
+    public function lookupCustomer(Request $request)
+    {
+        $request->validate(['phone' => 'required|string']);
+        $customer = User::where('phone', $request->phone)->first();
+
+        if ($customer) {
+            return response()->json([
+                'exists' => true,
+                'name' => $customer->name,
+                'loyalty_balance' => $customer->loyalty_balance,
+                'referral_code' => $customer->referral_code
+            ]);
+        }
+        return response()->json(['exists' => false]);
+    }
 
     public function storePOSOrder(Request $request)
     {
         $request->validate([
-            'customer_phone' => 'required|string',
-            'customer_name' => 'required_without:customer_id|string', 
-            'payment_status' => 'required|in:unpaid,partial,paid',
-            'special_instructions' => 'nullable|string',
-            'items' => 'required|array|min:1',
-            'items.*.pricing_rule_id' => 'required|exists:pricing_rules,id',
+            'customer_name'  => 'required|string|max:255',
+            'customer_phone' => 'required|string|max:20',
+            'payment_method' => 'required|in:cash,mpesa,card',
+            'friend_referral_code' => 'nullable|string', 
+            'use_loyalty_balance'  => 'boolean',
+            'collection_time' => 'nullable|date',
+            'items'          => 'required|array|min:1',
+            'items.*.pricing_rule_id' => 'required|integer',
             'items.*.quantity' => 'required|integer|min:1',
         ]);
 
-        $staff = $request->user();
+        try {
+            DB::beginTransaction();
 
-        $customer = Customer::firstOrCreate(
-            ['phone' => $request->customer_phone],
-            [
-                'name' => $request->customer_name ?? 'Walk-in Customer',
-                'branch_id' => $staff->branch_id,
-                'password' => Hash::make($request->customer_phone) 
-            ]
-        );
+            $customer = User::where('phone', $request->customer_phone)->first();
 
-        $totalAmount = 0;
-        $orderItemsData = [];
+            if (!$customer) {
+                $customer = User::create([
+                    'name' => $request->customer_name,
+                    'phone' => $request->customer_phone,
+                    'password' => Hash::make(Str::random(12)),
+                    'referral_code' => strtoupper(Str::random(6)), 
+                    'loyalty_balance' => 0,
+                ]);
 
-        foreach ($request->items as $item) {
-            $pricing = PricingRule::findOrFail($item['pricing_rule_id']);
-            $subtotal = $pricing->price * $item['quantity'];
-            $totalAmount += $subtotal;
+                if ($request->friend_referral_code) {
+                    $referrer = User::where('referral_code', $request->friend_referral_code)->first();
+                    if ($referrer) {
+                        $referrer->increment('loyalty_balance', 200);
+                    }
+                }
+            }
 
-            $orderItemsData[] = [
-                'pricing_rule_id' => $pricing->id,
-                'quantity' => $item['quantity'],
-                'unit_price' => $pricing->price,
-                'subtotal' => $subtotal,
-            ];
+            $subtotal = 0;
+            $orderItemsData = [];
+            
+            foreach ($request->items as $item) {
+                $pricingRule = PricingRule::find($item['pricing_rule_id']);
+                if ($pricingRule) {
+                    $itemTotal = $pricingRule->price * $item['quantity'];
+                    $subtotal += $itemTotal;
+
+                    $orderItemsData[] = [
+                        'pricing_rule_id' => $pricingRule->id,
+                        'quantity' => $item['quantity'],
+                        'unit_price' => $pricingRule->price,
+                        'subtotal' => $itemTotal,
+                    ];
+                }
+            }
+
+            $discount = 0;
+            if ($request->use_loyalty_balance && $customer->loyalty_balance > 0) {
+                $discount = min($subtotal, $customer->loyalty_balance);
+                $customer->decrement('loyalty_balance', $discount);
+            }
+
+            $totalAmount = max(0, $subtotal - $discount);
+            $paymentStatus = ($request->payment_method === 'mpesa') ? 'unpaid' : 'paid';
+
+            // FIXED: Using customer_id instead of user_id
+            $order = Order::create([
+                'order_number'    => 'ORD-' . strtoupper(Str::random(6)),
+                'customer_id'     => $customer->id, 
+                'branch_id'       => $request->user()->branch_id ?? 1,
+                'total_amount'    => $totalAmount,
+                'discount'        => $discount,
+                'payment_method'  => $request->payment_method,
+                'payment_status'  => $paymentStatus,
+                'status'          => 'received',
+                'collection_time' => $request->collection_time ?? now()->addDays(2),
+                'tracking_barcode'=> 'BAR-' . time() . rand(10,99),
+            ]);
+
+            $order->items()->createMany($orderItemsData);
+
+            DB::commit();
+
+            return response()->json([
+                'message' => 'Order created successfully',
+                'order'   => $order->load('customer') 
+            ], 201);
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            // We now send the exact database crash message back to the frontend
+            return response()->json(['message' => 'Failed to create order.', 'error' => $e->getMessage()], 500);
         }
-
-        $orderNumber = 'POS-' . strtoupper(Str::random(8));
-        $trackingBarcode = $orderNumber . '-' . time(); 
-
-        $order = Order::create([
-            'order_number' => $orderNumber,
-            'customer_id' => $customer->id,
-            'branch_id' => $staff->branch_id, 
-            'status' => 'received',
-            'payment_status' => $request->payment_status,
-            'total_amount' => $totalAmount,
-            'special_instructions' => $request->special_instructions,
-            'tracking_barcode' => $trackingBarcode,
-        ]);
-
-        $order->items()->createMany($orderItemsData);
-        $order->load(['items.pricingRule.serviceType', 'customer', 'branch']);
-
-        return response()->json([
-            'message' => 'POS Order created successfully',
-            'order' => $order
-        ], 201);
     }
 
     public function scanBarcode($barcode)
@@ -170,16 +214,13 @@ class OrderController extends Controller
             'status' => $request->status
         ]);
 
-        // Trigger WhatsApp Notification for specific statuses
         if (in_array($request->status, ['ready', 'delivered']) && $order->customer->phone) {
-            
             $message = "";
             if ($request->status === 'ready') {
                 $message = "Hello {$order->customer->name}, your laundry order {$order->order_number} is ready for pickup/delivery! Amount due: KES {$order->total_amount}. Thank you!";
             } elseif ($request->status === 'delivered') {
                 $message = "Hello {$order->customer->name}, your laundry order {$order->order_number} has been delivered/picked up. Thank you for choosing us!";
             }
-
             $whatsAppService->sendMessage($order->customer->phone, $message);
         }
 
