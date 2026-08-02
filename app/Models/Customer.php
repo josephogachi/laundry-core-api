@@ -19,8 +19,9 @@ class Customer extends Authenticatable
         'phone',
         'email',
         'password',
-        'loyalty_points',
-        'branch_id'
+        'branch_id',
+        'referral_code',    // Added to match the OrderController logic
+        'loyalty_balance'   // Changed from 'loyalty_points' to match OrderController
     ];
 
     protected $hidden = [
@@ -32,6 +33,7 @@ class Customer extends Authenticatable
     {
         return [
             'password' => 'hashed',
+            'loyalty_balance' => 'decimal:2', // Ensures clean math when discounting orders
         ];
     }
 

@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Order;
 use App\Models\PricingRule;
 use App\Models\User;
-use App\Models\Customer; 
+use App\Models\Customer; // <--- Imported the new Customer model
 use App\Services\WhatsAppService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -84,7 +84,9 @@ class OrderController extends Controller
     public function lookupCustomer(Request $request)
     {
         $request->validate(['phone' => 'required|string']);
-        $customer = User::where('phone', $request->phone)->first();
+        
+        // Switched to Customer model
+        $customer = Customer::where('phone', $request->phone)->first();
 
         if ($customer) {
             return response()->json([
@@ -114,10 +116,12 @@ class OrderController extends Controller
         try {
             DB::beginTransaction();
 
-            $customer = User::where('phone', $request->customer_phone)->first();
+            // Switched to Customer model
+            $customer = Customer::where('phone', $request->customer_phone)->first();
 
             if (!$customer) {
-                $customer = User::create([
+                // Creates a new Customer account if they don't exist
+                $customer = Customer::create([
                     'name' => $request->customer_name,
                     'phone' => $request->customer_phone,
                     'password' => Hash::make(Str::random(12)),
@@ -126,7 +130,7 @@ class OrderController extends Controller
                 ]);
 
                 if ($request->friend_referral_code) {
-                    $referrer = User::where('referral_code', $request->friend_referral_code)->first();
+                    $referrer = Customer::where('referral_code', $request->friend_referral_code)->first();
                     if ($referrer) {
                         $referrer->increment('loyalty_balance', 200);
                     }
@@ -160,11 +164,10 @@ class OrderController extends Controller
             $totalAmount = max(0, $subtotal - $discount);
             $paymentStatus = ($request->payment_method === 'mpesa') ? 'unpaid' : 'paid';
 
-            // FIXED: Using customer_id instead of user_id
             $order = Order::create([
                 'order_number'    => 'ORD-' . strtoupper(Str::random(6)),
                 'customer_id'     => $customer->id, 
-                'branch_id'       => $request->user()->branch_id ?? 1,
+                'branch_id'       => $request->user()->branch_id ?? 1, // Logs which branch/staff made the sale
                 'total_amount'    => $totalAmount,
                 'discount'        => $discount,
                 'payment_method'  => $request->payment_method,
@@ -179,13 +182,12 @@ class OrderController extends Controller
             DB::commit();
 
             return response()->json([
-                'message' => 'Order created successfully',
-                'order'   => $order->load('customer') 
-            ], 201);
+    'message' => 'Order created successfully',
+    'order'   => $order->load(['customer', 'items.pricingRule.serviceType']) 
+], 201);
 
         } catch (\Exception $e) {
             DB::rollBack();
-            // We now send the exact database crash message back to the frontend
             return response()->json(['message' => 'Failed to create order.', 'error' => $e->getMessage()], 500);
         }
     }

@@ -36,7 +36,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
-            'loyalty_balance' => 'decimal:2', // Added cast
+            'loyalty_balance' => 'decimal:2', 
         ];
     }
 
