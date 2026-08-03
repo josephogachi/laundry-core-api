@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use App\Models\Customer;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Str; // <-- Added for generating random referral codes
 
 class CustomerAuthController extends Controller
 {
@@ -16,14 +17,26 @@ class CustomerAuthController extends Controller
             'phone' => 'required|string|unique:customers',
             'email' => 'nullable|email|unique:customers',
             'password' => 'required|min:6',
+            'friend_referral_code' => 'nullable|string', // <-- Added to accept a friend's code
         ]);
 
+        // 1. Create the customer with a unique referral code
         $customer = Customer::create([
             'name' => $request->name,
             'phone' => $request->phone,
             'email' => $request->email,
             'password' => Hash::make($request->password),
+            'referral_code' => strtoupper(Str::random(6)), // Automatically generate their code
+            'loyalty_balance' => 0,
         ]);
+
+        // 2. If they used a friend's code, reward the friend!
+        if ($request->friend_referral_code) {
+            $referrer = Customer::where('referral_code', $request->friend_referral_code)->first();
+            if ($referrer) {
+                $referrer->increment('loyalty_balance', 200);
+            }
+        }
 
         $token = $customer->createToken('customer_auth_token')->plainTextToken;
 
