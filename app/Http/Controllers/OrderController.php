@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Order;
 use App\Models\PricingRule;
 use App\Models\User;
-use App\Models\Customer; // <--- Imported the new Customer model
+use App\Models\Customer;
 use App\Services\WhatsAppService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -26,48 +26,68 @@ class OrderController extends Controller
 
     public function storeOnlineOrder(Request $request)
     {
+        // 1. Validated against the Next.js Customer Portal payload
         $request->validate([
-            'branch_id' => 'required|exists:branches,id',
-            'special_instructions' => 'nullable|string',
+            'collection_time' => 'required|date',
+            'delivery_address' => 'required|string',
             'items' => 'required|array|min:1',
             'items.*.pricing_rule_id' => 'required|exists:pricing_rules,id',
             'items.*.quantity' => 'required|integer|min:1',
         ]);
 
-        $customer = $request->user();
-        $totalAmount = 0;
-        $orderItemsData = [];
+        try {
+            DB::beginTransaction();
 
-        foreach ($request->items as $item) {
-            $pricing = PricingRule::findOrFail($item['pricing_rule_id']);
-            $subtotal = $pricing->price * $item['quantity'];
-            $totalAmount += $subtotal;
+            $customer = $request->user();
+            $totalAmount = 0;
+            $orderItemsData = [];
 
-            $orderItemsData[] = [
-                'pricing_rule_id' => $pricing->id,
-                'quantity' => $item['quantity'],
-                'unit_price' => $pricing->price,
-                'subtotal' => $subtotal,
-            ];
+            foreach ($request->items as $item) {
+                $pricing = PricingRule::findOrFail($item['pricing_rule_id']);
+                
+                // Always calculate price on the backend for security
+                $subtotal = $pricing->price * $item['quantity'];
+                $totalAmount += $subtotal;
+
+                $orderItemsData[] = [
+                    'pricing_rule_id' => $pricing->id,
+                    'quantity' => $item['quantity'],
+                    'unit_price' => $pricing->price,
+                    'subtotal' => $subtotal,
+                ];
+            }
+
+            // 2. Create the order with tracking barcode and mapped address
+            $order = Order::create([
+                'order_number' => 'ORD-' . strtoupper(Str::random(6)),
+                'tracking_barcode' => 'BAR-' . time() . rand(10,99),
+                'customer_id' => $customer->id,
+                'branch_id' => 1, // Default branch for online orders
+                'status' => 'received',
+                'payment_status' => 'unpaid',
+                'total_amount' => $totalAmount,
+                'discount' => 0, // Loyalty discounts can be applied at physical POS upon payment
+                'collection_time' => $request->collection_time,
+                'special_instructions' => 'Pickup Address: ' . $request->delivery_address,
+            ]);
+
+            $order->items()->createMany($orderItemsData);
+            $order->load(['items.pricingRule.serviceType', 'branch']);
+
+            DB::commit();
+
+            return response()->json([
+                'message' => 'Online order placed successfully',
+                'order' => $order
+            ], 201);
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return response()->json([
+                'message' => 'Failed to place order.', 
+                'error' => $e->getMessage()
+            ], 500);
         }
-
-        $order = Order::create([
-            'order_number' => 'ORD-' . strtoupper(Str::random(8)),
-            'customer_id' => $customer->id,
-            'branch_id' => $request->branch_id,
-            'status' => 'received',
-            'payment_status' => 'unpaid',
-            'total_amount' => $totalAmount,
-            'special_instructions' => $request->special_instructions,
-        ]);
-
-        $order->items()->createMany($orderItemsData);
-        $order->load(['items.pricingRule.serviceType', 'branch']);
-
-        return response()->json([
-            'message' => 'Order placed successfully',
-            'order' => $order
-        ], 201);
     }
 
     public function index(Request $request)
@@ -85,7 +105,6 @@ class OrderController extends Controller
     {
         $request->validate(['phone' => 'required|string']);
         
-        // Switched to Customer model
         $customer = Customer::where('phone', $request->phone)->first();
 
         if ($customer) {
@@ -116,11 +135,9 @@ class OrderController extends Controller
         try {
             DB::beginTransaction();
 
-            // Switched to Customer model
             $customer = Customer::where('phone', $request->customer_phone)->first();
 
             if (!$customer) {
-                // Creates a new Customer account if they don't exist
                 $customer = Customer::create([
                     'name' => $request->customer_name,
                     'phone' => $request->customer_phone,
@@ -167,7 +184,7 @@ class OrderController extends Controller
             $order = Order::create([
                 'order_number'    => 'ORD-' . strtoupper(Str::random(6)),
                 'customer_id'     => $customer->id, 
-                'branch_id'       => $request->user()->branch_id ?? 1, // Logs which branch/staff made the sale
+                'branch_id'       => $request->user()->branch_id ?? 1, 
                 'total_amount'    => $totalAmount,
                 'discount'        => $discount,
                 'payment_method'  => $request->payment_method,
@@ -182,9 +199,9 @@ class OrderController extends Controller
             DB::commit();
 
             return response()->json([
-    'message' => 'Order created successfully',
-    'order'   => $order->load(['customer', 'items.pricingRule.serviceType']) 
-], 201);
+                'message' => 'Order created successfully',
+                'order'   => $order->load(['customer', 'items.pricingRule.serviceType']) 
+            ], 201);
 
         } catch (\Exception $e) {
             DB::rollBack();
