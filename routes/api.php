@@ -8,12 +8,14 @@ use App\Http\Controllers\ServicePricingController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\MpesaController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\SettingController;
 
 // ==========================================
 // 1. PUBLIC ROUTES (No Login Required)
 // ==========================================
 Route::get('/services', [ServicePricingController::class, 'index']);
 Route::post('/mpesa/callback', [MpesaController::class, 'callback']);
+Route::get('/settings', [SettingController::class, 'index']);
 
 // --- Authentication (Login/Register) ---
 Route::post('/staff/login', [AuthController::class, 'login']);
@@ -28,9 +30,10 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // --- ADMIN ROUTES (For Next.js Admin Panel) ---
     Route::prefix('admin')->group(function () {
-        Route::get('/dashboard', [DashboardController::class, 'index']); // Now correctly mapped to /api/admin/dashboard
+        Route::get('/dashboard', [DashboardController::class, 'index']);
+        Route::post('/settings', [SettingController::class, 'update']); // Cleanly maps to /api/admin/settings
         
-        // Locked down the services routes securely
+        // Services & Pricing Management
         Route::get('/services', [ServicePricingController::class, 'index']);
         Route::post('/services', [ServicePricingController::class, 'storeService']);
         Route::post('/services/{id}/pricing', [ServicePricingController::class, 'storePricing']);
@@ -49,6 +52,7 @@ Route::middleware('auth:sanctum')->group(function () {
         
         // Payments
         Route::post('/mpesa/pay', [MpesaController::class, 'initiatePayment']);
+        Route::get('/customers/lookup', [OrderController::class, 'lookupCustomer']);
     });
 
     // --- CUSTOMER ROUTES (For Next.js Client Portal) ---
@@ -64,5 +68,4 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/mpesa/pay', [MpesaController::class, 'initiatePayment']);
     });
 
-    Route::get('/staff/customers/lookup', [OrderController::class, 'lookupCustomer']);
 });
