@@ -26,15 +26,43 @@ class OrderController extends Controller
 
     public function storeOnlineOrder(Request $request)
     {
-        // 1. Validated against the Next.js Customer Portal payload
+        // 1. Validated against the Next.js Customer Portal payload (Added Lat & Lng)
         $request->validate([
             'collection_time' => 'required|date',
             'delivery_address' => 'required|string',
+            'latitude' => 'required|numeric',
+            'longitude' => 'required|numeric',
             'items' => 'required|array|min:1',
             'items.*.pricing_rule_id' => 'required|exists:pricing_rules,id',
             'items.*.quantity' => 'required|integer|min:1',
         ]);
 
+        // 2. SERVER-SIDE GEOFENCING VALIDATION
+        $shopLat = -1.4706; // Kitengela exact latitude
+        $shopLng = 36.9660; // Kitengela exact longitude
+        $maxRadiusKm = 8.0; // 8km max distance
+
+        // Calculate distance using Haversine formula
+        $latFrom = deg2rad($shopLat);
+        $lonFrom = deg2rad($shopLng);
+        $latTo = deg2rad($request->latitude);
+        $lonTo = deg2rad($request->longitude);
+
+        $latDelta = $latTo - $latFrom;
+        $lonDelta = $lonTo - $lonFrom;
+
+        $angle = 2 * asin(sqrt(pow(sin($latDelta / 2), 2) +
+            cos($latFrom) * cos($latTo) * pow(sin($lonDelta / 2), 2)));
+        $distanceKm = $angle * 6371; // Earth's radius in km
+
+        // Reject if outside Kitengela
+        if ($distanceKm > $maxRadiusKm) {
+            return response()->json([
+                'message' => 'Pickup location is outside our Kitengela service zone (' . round($distanceKm, 1) . ' km away).'
+            ], 422);
+        }
+
+        // 3. Process the Order if inside the zone
         try {
             DB::beginTransaction();
 
@@ -57,7 +85,7 @@ class OrderController extends Controller
                 ];
             }
 
-            // 2. Create the order with tracking barcode and mapped address
+            // Create the order with tracking barcode and mapped address (including distance)
             $order = Order::create([
                 'order_number' => 'ORD-' . strtoupper(Str::random(6)),
                 'tracking_barcode' => 'BAR-' . time() . rand(10,99),
@@ -68,7 +96,7 @@ class OrderController extends Controller
                 'total_amount' => $totalAmount,
                 'discount' => 0, // Loyalty discounts can be applied at physical POS upon payment
                 'collection_time' => $request->collection_time,
-                'special_instructions' => 'Pickup Address: ' . $request->delivery_address,
+                'special_instructions' => 'Distance: ' . round($distanceKm, 1) . 'km. Address: ' . $request->delivery_address,
             ]);
 
             $order->items()->createMany($orderItemsData);
