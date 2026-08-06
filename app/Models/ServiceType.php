@@ -2,22 +2,21 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ServiceType extends Model
 {
-    use SoftDeletes;
+    use HasFactory;
 
     protected $fillable = [
-        'name', 
-        'description', 
-        'image', 
-        'turnaround_hours'
+        'name',
+        'description',
+        'turnaround_hours',
+        'image_url', // <-- THIS MUST BE HERE
     ];
 
-    public function pricingRules(): HasMany
+    public function pricingRules()
     {
         return $this->hasMany(PricingRule::class);
     }

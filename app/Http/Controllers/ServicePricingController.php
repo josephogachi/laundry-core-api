@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ServiceType;
 use App\Models\PricingRule;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class ServicePricingController extends Controller
 {
@@ -17,13 +18,27 @@ class ServicePricingController extends Controller
 
     public function storeService(Request $request)
     {
+        // 1. Validate incoming form data (including the image file)
         $request->validate([
             'name' => 'required|string',
             'description' => 'nullable|string',
             'turnaround_hours' => 'required|integer',
+            'image_file' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:5120', // Max 5MB
         ]);
 
-        $service = ServiceType::create($request->all());
+        $data = $request->only(['name', 'description', 'turnaround_hours']);
+
+        // 2. Handle the Image Upload
+        if ($request->hasFile('image_file') && $request->file('image_file')->isValid()) {
+            // Save inside storage/app/public/services
+            $path = $request->file('image_file')->store('services', 'public');
+            
+            // Generate the full public URL (http://localhost:8080/storage/services/...)
+            $data['image_url'] = asset('storage/' . $path);
+        }
+
+        // 3. Save to database
+        $service = ServiceType::create($data);
         
         return response()->json([
             'message' => 'Service created successfully',
