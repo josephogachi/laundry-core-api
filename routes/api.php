@@ -9,13 +9,16 @@ use App\Http\Controllers\OrderController;
 use App\Http\Controllers\MpesaController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\SettingController;
+use App\Http\Controllers\ContactMessageController;
 
 // ==========================================
 // 1. PUBLIC ROUTES (No Login Required)
 // ==========================================
 Route::get('/services', [ServicePricingController::class, 'index']);
+Route::post('/contact', [ContactMessageController::class, 'store']);
 Route::post('/mpesa/callback', [MpesaController::class, 'callback']);
 Route::get('/settings', [SettingController::class, 'index']);
+Route::post('/contact-messages', [ContactMessageController::class, 'store']);
 
 // --- Authentication (Login/Register) ---
 Route::post('/staff/login', [AuthController::class, 'login']);
@@ -67,5 +70,12 @@ Route::middleware('auth:sanctum')->group(function () {
         // Payments
         Route::post('/mpesa/pay', [MpesaController::class, 'initiatePayment']);
     });
+
+    // Protected admin routes for viewing and managing messages
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/admin/contact-messages', [ContactMessageController::class, 'index']);
+    Route::put('/admin/contact-messages/{id}/read', [ContactMessageController::class, 'markAsRead']);
+    Route::delete('/admin/contact-messages/{id}', [ContactMessageController::class, 'destroy']);
+});
 
 });
