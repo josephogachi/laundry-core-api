@@ -18,14 +18,15 @@ class AuthController extends Controller
 
         $user = User::where('email', $request->email)->first();
 
-        // Check if user exists, password is correct, and account is active
+        // Check if user exists, password is correct
         if (! $user || ! Hash::check($request->password, $user->password)) {
             throw ValidationException::withMessages([
                 'email' => ['The provided credentials are incorrect.'],
             ]);
         }
 
-        if (! $user->is_active) {
+        // Check if account is active (Assuming is_active exists on your users table)
+        if (isset($user->is_active) && ! $user->is_active) {
             throw ValidationException::withMessages([
                 'email' => ['Your account has been deactivated.'],
             ]);
@@ -37,8 +38,8 @@ class AuthController extends Controller
         // Create new token
         $token = $user->createToken('auth_token')->plainTextToken;
 
-        // Load branch and roles for the frontend UI
-        $user->load(['branch', 'roles']);
+        // ONLY load the branch relationship, not 'roles'
+        $user->load(['branch']);
 
         return response()->json([
             'message' => 'Login successful',
@@ -48,8 +49,9 @@ class AuthController extends Controller
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
-                'branch' => $user->branch ? $user->branch->name : null,
-                'roles' => $user->getRoleNames(),
+                'role' => $user->role, // ✅ Use the direct role column
+                'branch_id' => $user->branch_id,
+                'branch_name' => $user->branch ? $user->branch->name : null,
             ]
         ]);
     }
@@ -66,8 +68,8 @@ class AuthController extends Controller
 
     public function me(Request $request)
     {
-        // Returns the currently logged in user
-        $user = $request->user()->load(['branch', 'roles']);
+        // ONLY load the branch relationship, not 'roles'
+        $user = $request->user()->load(['branch']);
         return response()->json($user);
     }
 }

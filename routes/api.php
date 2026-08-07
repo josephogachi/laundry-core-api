@@ -10,6 +10,27 @@ use App\Http\Controllers\MpesaController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\ContactMessageController;
+use App\Http\Controllers\BranchController;
+use App\Http\Controllers\StaffController;
+
+Route::middleware('auth:sanctum')->group(function () {
+
+    // 🔴 SUPER ADMIN ONLY (System Controller - You)
+    Route::middleware('role:super_admin')->group(function () {
+        Route::get('/admin/branches', [BranchController::class, 'index']);
+        Route::post('/admin/branches', [BranchController::class, 'store']);
+        Route::put('/admin/branches/{id}', [BranchController::class, 'update']);
+        Route::delete('/admin/branches/{id}', [BranchController::class, 'destroy']);
+    });
+
+    // 🟡 SUPER ADMIN & BRANCH ADMIN (Store Owners & You)
+    Route::middleware('role:super_admin,admin')->group(function () {
+        Route::get('/admin/staff', [StaffController::class, 'index']);
+        Route::post('/admin/staff', [StaffController::class, 'store']);
+        Route::delete('/admin/staff/{id}', [StaffController::class, 'destroy']);
+    });
+
+});
 
 // ==========================================
 // 1. PUBLIC ROUTES (No Login Required)
