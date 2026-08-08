@@ -30,6 +30,7 @@ class StaffController extends Controller
     }
 
     // Create Staff
+    // Create Staff
     public function store(Request $request)
     {
         $currentUser = $request->user();
@@ -39,21 +40,22 @@ class StaffController extends Controller
             'email' => 'required|email|unique:users,email',
             'phone' => 'required|string|max:50',
             'password' => 'required|min:6',
+            'role' => 'required|in:admin,frontdesk,staff', // Added new roles
         ];
 
-        // If Super Admin, they must specify which branch the staff belongs to
         if ($currentUser->isSuperAdmin()) {
             $rules['branch_id'] = 'required|exists:branches,id';
         }
 
         $validated = $request->validate($rules);
 
-        // Enforce Roles and Branches based on who is logged in
+        // Security: Prevent a normal Branch Admin from creating another Admin
         if ($currentUser->isAdmin()) {
             $validated['branch_id'] = $currentUser->branch_id;
-            $validated['role'] = 'staff'; // Store Managers can ONLY create staff
-        } else {
-            $validated['role'] = 'staff'; // Super admins creating workers also default to staff here
+            
+            if (!in_array($validated['role'], ['frontdesk', 'staff'])) {
+                $validated['role'] = 'staff'; // Fallback to basic staff if they try to hack it
+            }
         }
 
         $validated['password'] = Hash::make($validated['password']);
@@ -64,7 +66,6 @@ class StaffController extends Controller
             'staff' => $newStaff->load('branch')
         ], 201);
     }
-
     // Update Staff
     public function update(Request $request, $id)
     {

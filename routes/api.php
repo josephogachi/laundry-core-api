@@ -12,36 +12,23 @@ use App\Http\Controllers\SettingController;
 use App\Http\Controllers\ContactMessageController;
 use App\Http\Controllers\BranchController;
 use App\Http\Controllers\StaffController;
+use App\Http\Controllers\NotificationController;
 
-Route::middleware('auth:sanctum')->group(function () {
-
-    // 🔴 SUPER ADMIN ONLY (System Controller - You)
-    Route::middleware('role:super_admin')->group(function () {
-        Route::get('/admin/branches', [BranchController::class, 'index']);
-        Route::post('/admin/branches', [BranchController::class, 'store']);
-        Route::put('/admin/branches/{id}', [BranchController::class, 'update']);
-        Route::delete('/admin/branches/{id}', [BranchController::class, 'destroy']);
-    });
-
-    // 🟡 SUPER ADMIN & BRANCH ADMIN (Store Owners & You)
-    Route::middleware('role:super_admin,admin')->group(function () {
-        Route::get('/admin/staff', [StaffController::class, 'index']);
-        Route::post('/admin/staff', [StaffController::class, 'store']);
-        Route::delete('/admin/staff/{id}', [StaffController::class, 'destroy']);
-    });
-
-});
 
 // ==========================================
 // 1. PUBLIC ROUTES (No Login Required)
 // ==========================================
-Route::get('/services', [ServicePricingController::class, 'index']);
-Route::post('/contact', [ContactMessageController::class, 'store']);
-Route::post('/mpesa/callback', [MpesaController::class, 'callback']);
-Route::get('/settings', [SettingController::class, 'index']);
-Route::post('/contact-messages', [ContactMessageController::class, 'store']);
 
-// --- Authentication (Login/Register) ---
+// Web & CMS Data
+Route::get('/services', [ServicePricingController::class, 'index']);
+Route::get('/settings', [SettingController::class, 'index']);
+
+// Forms & Callbacks
+Route::post('/contact', [ContactMessageController::class, 'store']);
+Route::post('/contact-messages', [ContactMessageController::class, 'store']);
+Route::post('/mpesa/callback', [MpesaController::class, 'callback']);
+
+// Authentication
 Route::post('/staff/login', [AuthController::class, 'login']);
 Route::post('/customer/register', [CustomerAuthController::class, 'register']);
 Route::post('/customer/login', [CustomerAuthController::class, 'login']);
@@ -52,51 +39,78 @@ Route::post('/customer/login', [CustomerAuthController::class, 'login']);
 // ==========================================
 Route::middleware('auth:sanctum')->group(function () {
 
-    // --- ADMIN ROUTES (For Next.js Admin Panel) ---
-    Route::prefix('admin')->group(function () {
-        Route::get('/dashboard', [DashboardController::class, 'index']);
-        Route::post('/settings', [SettingController::class, 'update']); // Cleanly maps to /api/admin/settings
-        
-        // Services & Pricing Management
-        Route::get('/services', [ServicePricingController::class, 'index']);
-        Route::post('/services', [ServicePricingController::class, 'storeService']);
-        Route::post('/services/{id}/pricing', [ServicePricingController::class, 'storePricing']);
+    // ----------------------------------------------------
+    // 🔴 SYSTEM CONTROLLER ONLY (Super Admin)
+    // ----------------------------------------------------
+    Route::middleware('role:super_admin')->group(function () {
+        Route::get('/admin/branches', [BranchController::class, 'index']);
+        Route::post('/admin/branches', [BranchController::class, 'store']);
+        Route::put('/admin/branches/{id}', [BranchController::class, 'update']);
+        Route::delete('/admin/branches/{id}', [BranchController::class, 'destroy']);
     });
 
-    // --- STAFF ROUTES (For POS & In-Store App) ---
+    // ----------------------------------------------------
+    // 🟡 MANAGEMENT ONLY (Super Admin & Store Managers)
+    // ----------------------------------------------------
+    Route::middleware('role:super_admin,admin')->group(function () {
+        // Staff Management
+        Route::get('/admin/staff', [StaffController::class, 'index']);
+        Route::post('/admin/staff', [StaffController::class, 'store']);
+        Route::put('/admin/staff/{id}', [StaffController::class, 'update']); // ✅ MISSING PUT ROUTE ADDED HERE
+        Route::delete('/admin/staff/{id}', [StaffController::class, 'destroy']);
+
+        // Services & CMS Settings
+        Route::post('/admin/services', [ServicePricingController::class, 'storeService']);
+        Route::post('/admin/services/{id}/pricing', [ServicePricingController::class, 'storePricing']);
+        Route::post('/admin/settings', [SettingController::class, 'update']);
+    });
+
+    // ----------------------------------------------------
+    // 🟢 DAILY OPERATIONS (All Admins, Frontdesk & Staff)
+    // ----------------------------------------------------
+    // Overview & Read-only Services
+    Route::get('/admin/dashboard', [DashboardController::class, 'index']);
+    Route::get('/admin/services', [ServicePricingController::class, 'index']);
+
+    // Notifications
+    Route::get('/admin/notifications', [NotificationController::class, 'index']);
+    Route::post('/admin/notifications/{id}/read', [NotificationController::class, 'markAsRead']);
+    Route::post('/admin/notifications/read-all', [NotificationController::class, 'markAllAsRead']);
+
+    // Contact Messages
+    Route::get('/admin/contact-messages', [ContactMessageController::class, 'index']);
+    Route::put('/admin/contact-messages/{id}/read', [ContactMessageController::class, 'markAsRead']);
+    Route::delete('/admin/contact-messages/{id}', [ContactMessageController::class, 'destroy']);
+
+    // Staff Profile & POS Engine
     Route::prefix('staff')->group(function () {
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::get('/me', [AuthController::class, 'me']);
         
-        // POS Orders & Tracking
+        // POS Orders
         Route::get('/pos/orders', [OrderController::class, 'index']);
         Route::post('/pos/orders', [OrderController::class, 'storePOSOrder']);
         Route::get('/pos/orders/scan/{barcode}', [OrderController::class, 'scanBarcode']);
         Route::put('/pos/orders/{id}/status', [OrderController::class, 'updateStatus']);
         
-        // Payments
+        // POS Payments & Customers
         Route::post('/mpesa/pay', [MpesaController::class, 'initiatePayment']);
         Route::get('/customers/lookup', [OrderController::class, 'lookupCustomer']);
     });
 
-    // --- CUSTOMER ROUTES (For Next.js Client Portal) ---
+    // ----------------------------------------------------
+    // 🔵 CUSTOMER PORTAL
+    // ----------------------------------------------------
     Route::prefix('customer')->group(function () {
         Route::post('/logout', [CustomerAuthController::class, 'logout']);
         Route::get('/me', [CustomerAuthController::class, 'me']);
         
-        // Customer Orders
+        // Online Orders
         Route::get('/orders', [OrderController::class, 'customerOrders']);
         Route::post('/orders', [OrderController::class, 'storeOnlineOrder']);
         
-        // Payments
+        // Online Payments
         Route::post('/mpesa/pay', [MpesaController::class, 'initiatePayment']);
     });
-
-    // Protected admin routes for viewing and managing messages
-Route::middleware('auth:sanctum')->group(function () {
-    Route::get('/admin/contact-messages', [ContactMessageController::class, 'index']);
-    Route::put('/admin/contact-messages/{id}/read', [ContactMessageController::class, 'markAsRead']);
-    Route::delete('/admin/contact-messages/{id}', [ContactMessageController::class, 'destroy']);
-});
 
 });

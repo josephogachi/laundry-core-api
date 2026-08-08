@@ -7,10 +7,12 @@ use App\Models\PricingRule;
 use App\Models\User;
 use App\Models\Customer;
 use App\Services\WhatsAppService;
+use App\Notifications\NewOrderNotification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 
 class OrderController extends Controller
 {
@@ -103,6 +105,20 @@ class OrderController extends Controller
             $order->load(['items.pricingRule.serviceType', 'branch']);
 
             DB::commit();
+
+           // ==========================================
+            // 🔔 SEND NOTIFICATION TO ADMINS & STAFF
+            // ==========================================
+            // Notify the Branch Manager, Frontdesk, Staff for this branch, AND the Super Admin
+            $usersToNotify = User::where(function ($query) use ($order) {
+                $query->where('branch_id', $order->branch_id)
+                      ->whereIn('role', ['admin', 'frontdesk', 'staff']);
+            })->orWhere('role', 'super_admin')->get();
+
+            if ($usersToNotify->isNotEmpty()) {
+                Notification::send($usersToNotify, new NewOrderNotification($order));
+            }
+            // ==========================================
 
             return response()->json([
                 'message' => 'Online order placed successfully',
