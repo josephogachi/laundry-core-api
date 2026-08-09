@@ -14,11 +14,17 @@ class DashboardController extends Controller
     {
         $user = $request->user();
         
-        // Check if the user is a Super Admin (from the Spatie roles we seeded)
-        $isSuperAdmin = $user->hasRole('Super Admin');
+        // Safely determine if user has full system-wide permissions
+        $isSuperAdmin = method_exists($user, 'isSuperAdmin') 
+            ? $user->isSuperAdmin() 
+            : ($user->role === 'super_admin');
 
-        // If not a Super Admin, restrict data to their specific branch
-        $branchId = $isSuperAdmin ? $request->input('branch_id') : $user->branch_id;
+        $isAdmin = method_exists($user, 'isAdmin') 
+            ? $user->isAdmin() 
+            : ($user->role === 'admin');
+
+        // Super Admin can view all or filter by request; Store Manager (Admin) & Staff are restricted to their branch
+        $branchId = ($isSuperAdmin) ? $request->input('branch_id') : $user->branch_id;
 
         $query = Order::query();
         if ($branchId) {
@@ -54,9 +60,9 @@ class DashboardController extends Controller
             ->take(5)
             ->get();
 
-        // 4. Branch Performance (Only calculate if Super Admin is viewing all branches)
+        // 4. Branch Performance (Calculated for Super Admin or Business Owner Admin viewing all branches)
         $branchPerformance = [];
-        if ($isSuperAdmin && !$branchId) {
+        if (($isSuperAdmin || $isAdmin) && !$branchId) {
             $branchPerformance = Branch::withCount(['orders' => function($q) use ($thisMonth) {
                 $q->where('created_at', '>=', $thisMonth);
             }])

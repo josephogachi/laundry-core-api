@@ -13,6 +13,8 @@ use App\Http\Controllers\ContactMessageController;
 use App\Http\Controllers\BranchController;
 use App\Http\Controllers\StaffController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\PasswordResetController;
+use App\Http\Controllers\CustomerPasswordResetController;
 
 
 // ==========================================
@@ -28,10 +30,14 @@ Route::post('/contact', [ContactMessageController::class, 'store']);
 Route::post('/contact-messages', [ContactMessageController::class, 'store']);
 Route::post('/mpesa/callback', [MpesaController::class, 'callback']);
 
-// Authentication
+// Authentication & Password Recovery
 Route::post('/staff/login', [AuthController::class, 'login']);
 Route::post('/customer/register', [CustomerAuthController::class, 'register']);
 Route::post('/customer/login', [CustomerAuthController::class, 'login']);
+
+// Password Reset Routes
+Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLink']);
+Route::post('/reset-password', [PasswordResetController::class, 'resetPassword']);
 
 
 // ==========================================
@@ -40,23 +46,20 @@ Route::post('/customer/login', [CustomerAuthController::class, 'login']);
 Route::middleware('auth:sanctum')->group(function () {
 
     // ----------------------------------------------------
-    // 🔴 SYSTEM CONTROLLER ONLY (Super Admin)
+    // 🟡 BUSINESS OWNER & DEVELOPER (Admin & Super Admin)
     // ----------------------------------------------------
-    Route::middleware('role:super_admin')->group(function () {
+    Route::middleware('role:super_admin,admin')->group(function () {
+        
+        // Branch Management
         Route::get('/admin/branches', [BranchController::class, 'index']);
         Route::post('/admin/branches', [BranchController::class, 'store']);
         Route::put('/admin/branches/{id}', [BranchController::class, 'update']);
         Route::delete('/admin/branches/{id}', [BranchController::class, 'destroy']);
-    });
 
-    // ----------------------------------------------------
-    // 🟡 MANAGEMENT ONLY (Super Admin & Store Managers)
-    // ----------------------------------------------------
-    Route::middleware('role:super_admin,admin')->group(function () {
         // Staff Management
         Route::get('/admin/staff', [StaffController::class, 'index']);
         Route::post('/admin/staff', [StaffController::class, 'store']);
-        Route::put('/admin/staff/{id}', [StaffController::class, 'update']); // ✅ MISSING PUT ROUTE ADDED HERE
+        Route::put('/admin/staff/{id}', [StaffController::class, 'update']);
         Route::delete('/admin/staff/{id}', [StaffController::class, 'destroy']);
 
         // Services & CMS Settings
@@ -113,4 +116,18 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/mpesa/pay', [MpesaController::class, 'initiatePayment']);
     });
 
+});
+// Public Customer Auth & Password Reset Routes
+Route::post('/customer/forgot-password', [CustomerPasswordResetController::class, 'sendResetLink']);
+Route::post('/customer/reset-password', [CustomerPasswordResetController::class, 'resetPassword']);
+Route::get('/customer/email/verify/{id}/{hash}', [CustomerPasswordResetController::class, 'verifyEmail'])->name('verification.verify');
+
+// Protected Customer Routes
+Route::middleware('auth:sanctum')->group(function () {
+    Route::prefix('customer')->group(function () {
+        // Resend email verification link
+        Route::post('/email/resend', [CustomerPasswordResetController::class, 'resendVerification']);
+        
+        // ... your other customer routes ...
+    });
 });
