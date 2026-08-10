@@ -20,6 +20,8 @@ class Customer extends Authenticatable implements MustVerifyEmail
         'branch_id',
         'referral_code',
         'loyalty_balance',
+        'google_id', // Added for Google OAuth login/registration
+        'avatar',    // Added for storing user's Google profile photo
     ];
 
     protected $hidden = [

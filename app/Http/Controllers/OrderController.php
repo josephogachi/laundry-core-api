@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\Customer;
 use App\Services\WhatsAppService;
 use App\Notifications\NewOrderNotification;
+use App\Notifications\AdminNewOrderAlert; // 1. Added the instant email notification class
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
@@ -106,10 +107,11 @@ class OrderController extends Controller
 
             DB::commit();
 
-           // ==========================================
-            // 🔔 SEND NOTIFICATION TO ADMINS & STAFF
             // ==========================================
-            // Notify the Branch Manager, Frontdesk, Staff for this branch, AND the Super Admin
+            // 🔔 SEND NOTIFICATIONS TO ADMINS & STAFF
+            // ==========================================
+            
+            // A. Send in-app database notifications to assigned staff
             $usersToNotify = User::where(function ($query) use ($order) {
                 $query->where('branch_id', $order->branch_id)
                       ->whereIn('role', ['admin', 'frontdesk', 'staff']);
@@ -118,6 +120,11 @@ class OrderController extends Controller
             if ($usersToNotify->isNotEmpty()) {
                 Notification::send($usersToNotify, new NewOrderNotification($order));
             }
+
+            // B. Send instant email alert to the info inbox so action can be taken immediately
+            Notification::route('mail', 'info@freshmarkdrycleaners.co.ke')
+                ->notify(new AdminNewOrderAlert($order));
+                
             // ==========================================
 
             return response()->json([

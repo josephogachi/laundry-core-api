@@ -15,6 +15,7 @@ use App\Http\Controllers\StaffController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\CustomerPasswordResetController;
+use App\Http\Controllers\GoogleAuthController;
 
 
 // ==========================================
@@ -30,14 +31,25 @@ Route::post('/contact', [ContactMessageController::class, 'store']);
 Route::post('/contact-messages', [ContactMessageController::class, 'store']);
 Route::post('/mpesa/callback', [MpesaController::class, 'callback']);
 
-// Authentication & Password Recovery
-Route::post('/staff/login', [AuthController::class, 'login']);
-Route::post('/customer/register', [CustomerAuthController::class, 'register']);
-Route::post('/customer/login', [CustomerAuthController::class, 'login']);
 
-// Password Reset Routes
+// Google OAuth Routes
+Route::get('/auth/google/redirect', [GoogleAuthController::class, 'redirect']);
+Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback']);
+
+
+// Staff Authentication & Password Recovery
+Route::post('/staff/login', [AuthController::class, 'login']);
 Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLink']);
 Route::post('/reset-password', [PasswordResetController::class, 'resetPassword']);
+
+// Customer Authentication & Password Recovery
+Route::post('/customer/register', [CustomerAuthController::class, 'register']);
+Route::post('/customer/login', [CustomerAuthController::class, 'login']);
+Route::post('/customer/forgot-password', [CustomerPasswordResetController::class, 'sendResetLink']);
+Route::post('/customer/reset-password', [CustomerPasswordResetController::class, 'resetPassword']);
+
+// Customer Email Verification (Hit directly from Inbox link)
+Route::get('/customer/email/verify/{id}/{hash}', [CustomerPasswordResetController::class, 'verifyEmail'])->name('verification.verify');
 
 
 // ==========================================
@@ -71,6 +83,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // ----------------------------------------------------
     // 🟢 DAILY OPERATIONS (All Admins, Frontdesk & Staff)
     // ----------------------------------------------------
+    
     // Overview & Read-only Services
     Route::get('/admin/dashboard', [DashboardController::class, 'index']);
     Route::get('/admin/services', [ServicePricingController::class, 'index']);
@@ -114,20 +127,9 @@ Route::middleware('auth:sanctum')->group(function () {
         
         // Online Payments
         Route::post('/mpesa/pay', [MpesaController::class, 'initiatePayment']);
-    });
 
-});
-// Public Customer Auth & Password Reset Routes
-Route::post('/customer/forgot-password', [CustomerPasswordResetController::class, 'sendResetLink']);
-Route::post('/customer/reset-password', [CustomerPasswordResetController::class, 'resetPassword']);
-Route::get('/customer/email/verify/{id}/{hash}', [CustomerPasswordResetController::class, 'verifyEmail'])->name('verification.verify');
-
-// Protected Customer Routes
-Route::middleware('auth:sanctum')->group(function () {
-    Route::prefix('customer')->group(function () {
-        // Resend email verification link
+        // Account Verification
         Route::post('/email/resend', [CustomerPasswordResetController::class, 'resendVerification']);
-        
-        // ... your other customer routes ...
     });
+
 });
